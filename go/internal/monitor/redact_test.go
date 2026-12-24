@@ -8,12 +8,13 @@ import (
 )
 
 func TestRedactRemovesSecretsTokensAndWebhooks(t *testing.T) {
-	t.Setenv("FEISHU_WEBHOOK", "https://open.feishu.cn/open-apis/bot/v2/hook/live-secret-hook")
+	hook := "https://open.feishu.cn/open-apis/bot/v2/hook/" + "liveSecretHook"
+	t.Setenv("FEISHU_WEBHOOK", hook)
 	t.Setenv("FEISHU_WEBHOOK_SECRET", "super-secret-sign")
 	t.Setenv("MONITOR_POSTGRES_DSN", "postgres://monitor:db-password@127.0.0.1:5432/monitor")
-	in := "webhook=https://open.feishu.cn/open-apis/bot/v2/hook/live-secret-hook sign=super-secret-sign dsn=postgres://monitor:db-password@127.0.0.1:5432/monitor Authorization: Bearer tenant-token-value"
+	in := "webhook=" + hook + " sign=super-secret-sign dsn=postgres://monitor:db-password@127.0.0.1:5432/monitor Authorization: Bearer tenant-token-value"
 	out := Redact(in)
-	for _, leak := range []string{"live-secret-hook", "super-secret-sign", "db-password", "tenant-token-value"} {
+	for _, leak := range []string{"liveSecretHook", "super-secret-sign", "db-password", "tenant-token-value"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("leaked %q in %q", leak, out)
 		}
