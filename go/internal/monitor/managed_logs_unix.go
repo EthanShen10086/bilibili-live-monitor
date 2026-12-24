@@ -57,7 +57,7 @@ func CaptureManagedLogs(root string) (func(), error) {
 		w.Close()
 		done := make(chan struct{})
 		streams = append(streams, stream{fd, saved, done})
-		go copyLogs(file, r, done)
+		GoSafe("managed-logs", func() { copyLogs(file, r, done) })
 	}
 	return restore, nil
 }

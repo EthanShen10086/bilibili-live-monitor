@@ -1,6 +1,8 @@
 # Credentials and user-specific settings
 **/.env
 **/.env.*
+.env
+.env.*
 !**/.env.example
 # Dependencies, caches, installed runtimes and generated output
 **/node_modules/

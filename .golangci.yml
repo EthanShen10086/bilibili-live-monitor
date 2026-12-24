@@ -1,0 +1,28 @@
+version: "2"
+run:
+  timeout: 5m
+  tests: true
+linters:
+  default: none
+  enable:
+    - govet
+    - ineffassign
+    - unused
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - default
+        - -ST1005
+        - -ST1013
+        - -QF1001
+        - -QF1003
+  exclusions:
+    generated: lax
+    paths:
+      - bin
+      - dist
+      - var
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

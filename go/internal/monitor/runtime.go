@@ -72,7 +72,7 @@ func Lock(root, name string) (func(), error) {
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	go func() {
+	GoSafe("instance-lock", func() {
 		defer close(done)
 		tick := time.NewTicker(2 * time.Second)
 		defer tick.Stop()
@@ -90,7 +90,7 @@ func Lock(root, name string) (func(), error) {
 				}
 			}
 		}
-	}()
+	})
 	return func() {
 		close(stop)
 		<-done
@@ -180,10 +180,10 @@ func awaitApproval(ctx context.Context, root string, c Config, boot string) erro
 			err error
 		}
 		results := make(chan result, 1)
-		go func() {
+		GoSafe("boot-dialog", func() {
 			out, err := Command(dialog, "/usr/bin/osascript", "-e", `return button returned of (display dialog "是否启用本次电脑启动期间的 B 站开播订阅？确认后登录自启动、崩溃自恢复；下次电脑重启重新确认。" with title "B 站开播订阅" buttons {"暂不启用", "启用"} default button "暂不启用")`)
 			results <- result{out, err}
-		}()
+		})
 		tick := time.NewTicker(WorkerHeartbeat)
 		var out string
 	prompting:

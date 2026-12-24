@@ -22,7 +22,7 @@ func main() {
 		e = monitor.CLI(ctx, o)
 	}
 	if e != nil {
-		fmt.Fprintln(os.Stderr, e)
+		fmt.Fprintln(os.Stderr, monitor.Redact(e.Error()))
 		if closeLogs != nil {
 			closeLogs()
 		}
