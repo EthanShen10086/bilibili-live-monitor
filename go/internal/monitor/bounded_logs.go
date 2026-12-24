@@ -40,6 +40,7 @@ func AppendBoundedLog(file string, p []byte) error {
 	if len(p) > logChunkLimit {
 		p = p[len(p)-logChunkLimit:]
 	}
+	p = RedactBytes(p)
 	for _, suffix := range []string{"", ".1", ".2", ".3"} {
 		if e := trimLog(file + suffix); e != nil {
 			return e

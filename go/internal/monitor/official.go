@@ -242,8 +242,8 @@ func (o *Official) Start(ctx context.Context) error {
 	if e = o.send(7, []byte(r.Socket.Auth)); e != nil {
 		return e
 	}
-	go o.read()
-	go o.heartbeat()
+	GoSafe("official-read", o.read)
+	GoSafe("official-heartbeat", o.heartbeat)
 	timer := time.NewTimer(12 * time.Second)
 	defer timer.Stop()
 	select {
@@ -271,6 +271,14 @@ func (o *Official) send(op uint32, b []byte) error {
 }
 func (o *Official) read() {
 	defer close(o.done)
+	defer func() {
+		if rec := recover(); rec != nil {
+			o.setError(&RemoteError{"Official", "socket_panic", true})
+			if o.ws != nil {
+				o.ws.Close()
+			}
+		}
+	}()
 	for {
 		_, b, e := o.ws.ReadMessage()
 		if e != nil {
@@ -323,6 +331,14 @@ func (o *Official) read() {
 	}
 }
 func (o *Official) heartbeat() {
+	defer func() {
+		if rec := recover(); rec != nil {
+			o.setError(&RemoteError{"Official", "heartbeat_panic", true})
+			if o.ws != nil {
+				o.ws.Close()
+			}
+		}
+	}()
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
 	for {

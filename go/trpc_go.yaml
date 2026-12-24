@@ -4,6 +4,8 @@ global:
 server:
   app: live
   server: monitor
+  filter:
+    - recovery
   max_close_wait_time: 10000
   admin:
     ip: 127.0.0.1

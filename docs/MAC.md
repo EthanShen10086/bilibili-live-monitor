@@ -6,7 +6,7 @@
 
 ```sh
 cd /你的路径/bilibili-live-monitor/go
-# 安装 Go 1.26.3 或兼容的更高版本后：
+# 安装 Go 1.26.12 或兼容的更高版本后：
 ./bin/setup
 cp .env.example .env
 chmod 600 .env

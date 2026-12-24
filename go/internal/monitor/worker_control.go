@@ -17,6 +17,10 @@ type StatusWriter struct {
 func (w *StatusWriter) Report(s *Status, now time.Time, force bool) error {
 	snapshot := *s
 	snapshot.Updated = 0
+	snapshot.LastError = Redact(snapshot.LastError)
+	snapshot.QueueError = Redact(snapshot.QueueError)
+	s.LastError = snapshot.LastError
+	s.QueueError = snapshot.QueueError
 	b, e := json.Marshal(snapshot)
 	if e != nil {
 		return e

@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 	trpc "trpc.group/trpc-go/trpc-go"
+	"trpc.group/trpc-go/trpc-go/errs"
+	"trpc.group/trpc-go/trpc-go/filter"
 	thttp "trpc.group/trpc-go/trpc-go/http"
 
 	"github.com/EthanShen10086/bilibili-live-monitor/go/internal/monitor"
@@ -19,13 +22,54 @@ import (
 
 const ServiceName = "trpc.live.monitor.Status"
 
+func init() {
+	filter.Register("recovery", RecoveryServerFilter, nil)
+}
+
+// RecoveryServerFilter converts panics into tRPC RetServerSystemErr without leaking secrets.
+func RecoveryServerFilter(ctx context.Context, req interface{}, next filter.ServerHandleFunc) (rsp interface{}, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = errs.NewFrameError(errs.RetServerSystemErr, "internal server error")
+			rsp = nil
+		}
+	}()
+	return next(ctx, req)
+}
+
+func recoverHTTP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				http.Error(w, "internal server error", http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func methodGET(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return false
+	}
+	return true
+}
+
+func workerReady(root string) (monitor.Status, bool) {
+	s, e := monitor.ReadStatus(root)
+	if e != nil || !s.Running || time.Now().UnixMilli()-s.Updated > 20000 || (s.State != "healthy" && s.State != "outside_window" && s.State != "standby") {
+		return s, false
+	}
+	return s, true
+}
+
 func Handler(root string) http.Handler { return HandlerWithCache(root, nil) }
 func HandlerWithCache(root string, cache monitor.Cache) http.Handler {
 	cacheKey := "status:" + monitor.ID()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" {
-			w.WriteHeader(405)
+		if !methodGET(w, r) {
 			return
 		}
 		if cache != nil {
@@ -38,9 +82,11 @@ func HandlerWithCache(root string, cache monitor.Cache) http.Handler {
 		}
 		s, e := monitor.ReadStatus(root)
 		if e != nil {
-			http.Error(w, "worker not ready", 503)
+			http.Error(w, "worker not ready", http.StatusServiceUnavailable)
 			return
 		}
+		s.LastError = monitor.Redact(s.LastError)
+		s.QueueError = monitor.Redact(s.QueueError)
 		w.Header().Set("Content-Type", "application/json")
 		b, _ := json.Marshal(s)
 		if cache != nil {
@@ -49,19 +95,41 @@ func HandlerWithCache(root string, cache monitor.Cache) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(b)
 	})
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" {
-			w.WriteHeader(405)
+	health := func(w http.ResponseWriter, r *http.Request) {
+		if !methodGET(w, r) {
 			return
 		}
-		s, e := monitor.ReadStatus(root)
-		if e != nil || !s.Running || time.Now().UnixMilli()-s.Updated > 20000 || (s.State != "healthy" && s.State != "outside_window" && s.State != "standby") {
-			http.Error(w, "worker unhealthy", 503)
+		if _, ok := workerReady(root); !ok {
+			http.Error(w, "worker unhealthy", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ok\n"))
+	}
+	mux.HandleFunc("/healthz", health)
+	mux.HandleFunc("/readyz", health)
+	mux.HandleFunc("/livez", func(w http.ResponseWriter, r *http.Request) {
+		if !methodGET(w, r) {
 			return
 		}
 		w.Write([]byte("ok\n"))
 	})
-	return mux
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		if !methodGET(w, r) {
+			return
+		}
+		s, ready := workerReady(root)
+		running := 0
+		if s.Running {
+			running = 1
+		}
+		healthy := 0
+		if ready {
+			healthy = 1
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		fmt.Fprintf(w, "# HELP live_monitor_up 1 if the status HTTP server is serving\n# TYPE live_monitor_up gauge\nlive_monitor_up 1\n# HELP live_monitor_worker_running 1 if the worker reports running\n# TYPE live_monitor_worker_running gauge\nlive_monitor_worker_running %d\n# HELP live_monitor_worker_healthy 1 if the worker is ready\n# TYPE live_monitor_worker_healthy gauge\nlive_monitor_worker_healthy %d\n", running, healthy)
+	})
+	return recoverHTTP(mux)
 }
 func LoadConfig(root string) (*trpc.Config, error) {
 	b, e := os.ReadFile(filepath.Join(root, "trpc_go.yaml"))
@@ -91,7 +159,18 @@ func LoadConfig(root string) (*trpc.Config, error) {
 	if len(c.Plugins) > 0 {
 		return nil, fmt.Errorf("this standalone adapter does not initialize external plugins")
 	}
+	if !hasFilter(c.Server.Filter, "recovery") && !hasFilter(service.Filter, "recovery") {
+		return nil, fmt.Errorf("tRPC recovery filter is required")
+	}
 	return &c, nil
+}
+func hasFilter(filters []string, name string) bool {
+	for _, f := range filters {
+		if strings.TrimSpace(f) == name {
+			return true
+		}
+	}
+	return false
 }
 func Run(ctx context.Context, o monitor.Options) error {
 	c, e := monitor.PrepareRun(ctx, o)
@@ -117,8 +196,22 @@ func Run(ctx context.Context, o monitor.Options) error {
 	workerDone := make(chan error, 1)
 	serverDone := make(chan error, 1)
 	server.RegisterOnShutdown(cancel)
-	go func() { workerDone <- monitor.Run(workerCtx, o.Root, c, monitor.NewHTTP()) }()
-	go func() { serverDone <- server.Serve() }()
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				workerDone <- fmt.Errorf("worker panic recovered: %s", monitor.Redact(fmt.Sprint(rec)))
+			}
+		}()
+		workerDone <- monitor.Run(workerCtx, o.Root, c, monitor.NewHTTP())
+	}()
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				serverDone <- fmt.Errorf("tRPC server panic recovered: %s", monitor.Redact(fmt.Sprint(rec)))
+			}
+		}()
+		serverDone <- server.Serve()
+	}()
 	var runErr error
 	workerFinished := false
 	select {
@@ -129,7 +222,11 @@ func Run(ctx context.Context, o monitor.Options) error {
 	}
 	cancel()
 	closeDone := make(chan struct{})
-	go func() { server.Close(nil); close(closeDone) }()
+	go func() {
+		defer close(closeDone)
+		defer func() { recover() }()
+		server.Close(nil)
+	}()
 	if !workerFinished {
 		select {
 		case e := <-workerDone:

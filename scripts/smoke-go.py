@@ -36,6 +36,13 @@ for binary in ('monitor', 'trpc-monitor'):
                 if binary == 'trpc-monitor':
                     with urllib.request.urlopen(f'http://127.0.0.1:{ports[1]}/healthz', timeout=5) as response:
                         assert response.status == 200 and response.read() == b'ok\n'
+                    with urllib.request.urlopen(f'http://127.0.0.1:{ports[1]}/livez', timeout=5) as response:
+                        assert response.status == 200 and response.read() == b'ok\n'
+                    with urllib.request.urlopen(f'http://127.0.0.1:{ports[1]}/readyz', timeout=5) as response:
+                        assert response.status == 200 and response.read() == b'ok\n'
+                    with urllib.request.urlopen(f'http://127.0.0.1:{ports[1]}/metrics', timeout=5) as response:
+                        body = response.read()
+                        assert response.status == 200 and b'live_monitor_up 1' in body
                     with urllib.request.urlopen(f'http://127.0.0.1:{ports[1]}/status', timeout=5) as response:
                         assert json.load(response)['detector_state'] == 'outside_window'
                 second = subprocess.run([str(go / 'dist/monitor'), '--root', str(root), 'run', '--managed', 'cloud'], capture_output=True, timeout=5)

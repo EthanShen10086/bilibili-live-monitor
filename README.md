@@ -5,7 +5,7 @@
 | 实现 | 目录 | 用途 |
 |---|---|---|
 | Node.js 24 + TypeScript | `node/` | 已有默认实现 |
-| Go 1.26.3 | `go/cmd/monitor` | 推荐的新部署选择，纯 Go SQLite、单文件运行 |
+| Go 1.26.12 | `go/cmd/monitor` | 推荐的新部署选择，纯 Go SQLite、单文件运行 |
 | tRPC-Go 1.1.0 | `go/cmd/trpc-monitor` | 复用 Go 业务，使用真实 tRPC-Go 框架提供本机状态服务 |
 
 三种实现选一种运行。相同服务名、SQLite 格式和锁协议便于迁移；不同目录不会自动共享去重状态，迁移须停止源实例并复制状态。tRPC-Go 不是包装名称：实际创建框架 Server、注册 HTTP Service，并协调后台任务退出。

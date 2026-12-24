@@ -1,0 +1,15 @@
+title = "bilibili-live-monitor"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Example env files and documented fake test credentials"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''node/vendor/bilibili-live-ws/.*''',
+]
+regexes = [
+  '''https://open\.feishu\.cn/open-apis/bot/v2/hook/(test|smoke|fake|unit)[A-Za-z0-9-]*''',
+  '''(?i)(FEISHU_WEBHOOK_SECRET|POSTGRES_PASSWORD|REDIS_PASSWORD)=(fake|smoke|test|unit-test|test-only-password)?$''',
+]
